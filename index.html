@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>FieldGen Planner v17 (Tablet Edition)</title>
+    <style>
+        :root {
+            --bg-color: #f0f2f5;
+            --panel-bg: rgba(255, 255, 255, 0.95);
+            --text-main: #1a1a1a;
+            --accent: #007AFF;
+            --success: #34C759;
+            --danger: #FF3B30;
+            --blueprint-bg: #002b36;
+            --blueprint-line: #839496;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: none; }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            transition: background 0.3s;
+        }
+
+        /* --- TRAFFIC LIGHT BORDER --- */
+        #statusBorder {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            border: 8px solid var(--success);
+            pointer-events: none;
+            z-index: 100;
+            transition: border-color 0.3s ease;
+        }
+
+        /* --- CANVAS --- */
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- HUD ELEMENTS --- */
+        .hud-panel {
+            position: absolute;
+            background: var(--panel-bg);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+            padding: 16px;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            z-index: 50;
+        }
+
+        /* Top Bar: Status & Quick Toggles */
+        .top-bar {
+            top: 20px;
+            left: 20px;
+            right: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 60px;
+        }
+        .app-title { font-weight: 700; font-size: 1.1rem; color: var(--text-main); }
+        .status-badge {
+            padding: 6px 12px;
+            border-radius: 20px;
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: white;
+            background: var(--success);
+        }
+
+        /* Bottom Drawer: Settings & Dimensions */
+        .bottom-drawer {
+            bottom: 0;
+            left: 0;
+            right: 0;
+            border-radius: 20px 20px 0 0;
+            transform: translateY(85%); /* Collapsed state */
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        .drawer-handle {
+            width: 40px;
+            height: 5px;
+            background: #ccc;
+            border-radius: 10px;
+            margin: 0 auto 15px;
+        }
+        .drawer-content {
+            padding-bottom: 40px;
+        }
+        .drawer-active { transform: translateY(0); }
+
+        /* Floating Action Buttons */
+        .fab {
+            width: 56px;
+            height: 56px;
+            border-radius: 50%;
+            background: var(--accent);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 10px rgba(0,122,255,0.4);
+            font-size: 24px;
+            cursor: pointer;
+            border: none;
+        }
+        .fab-stack {
+            position: absolute;
+            bottom: 100px; /* Above drawer */
+            right: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 55;
+        }
+
+        /* Nudge Controls (Appears on Selection) */
+        .nudge-controls {
+            position: absolute;
+            bottom: 100px;
+            left: 20px;
+            display: grid;
+            grid-template-columns: 50px 50px 50px;
+            grid-template-rows: 50px 50px;
+            gap: 5px;
+            z-index: 55;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+        }
+        .nudge-btn {
+            background: white;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .nudge-btn:active { background: #eee; }
+
+        /* Blueprint Mode */
+        body.blueprint-mode { background-color: var(--blueprint-bg); }
+        body.blueprint-mode .hud-panel { background: rgba(0, 43, 54, 0.9); color: #eee; border: 1px solid #586e75; }
+        body.blueprint-mode .app-title { color: #eee; }
+        body.blueprint-mode .nudge-btn { background: #073642; color: white; border-color: #586e75; }
+
+        /* Inputs */
+        .input-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 15px; }
+        label { font-size: 0.8rem; color: #666; display: block; margin-bottom: 4px; }
+        input { 
+            width: 100%; padding: 12px; 
+            border: 1px solid #ddd; border-radius: 8px; 
+            font-size: 1rem; background: #f9f9f9;
+        }
+
+        /* Note Overlay */
+        .note-toast {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8);
+            color: white;
+            padding: 15px 25px;
+            border-radius: 30px;
+            font-size: 1rem;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 200;
+        }
+
+    </style>
+</head>
+<body>
+
+<div id="statusBorder"></div>
+
+<div class="hud-panel top-bar">
+    <div class="app-title">FieldGen Planner</div>
+    <div id="statusBadge" class="status-badge">Checking...</div>
+</div>
+
+<div id="noteToast" class="note-toast">Double-tap to Replace</div>
+
+<div id="nudgeControls" class="nudge-controls">
+    <button class="nudge-btn" style="grid-column:2; grid-row:1" onclick="nudge(0, -10)">▲</button>
+    <button class="nudge-btn" style="grid-column:1; grid-row:2" onclick="nudge(-10, 0)">◀</button>
+    <button class="nudge-btn" style="grid-column:2; grid-row:2" onclick="nudge(0, 10)">▼</button>
+    <button class="nudge-btn" style="grid-column:3; grid-row:2" onclick="nudge(10, 0)">▶</button>
+</div>
+
+<div class="fab-stack">
+    <button class="fab" onclick="toggleBlueprint()" title="High Contrast Mode">👁️</button>
+    <button class="fab" onclick="resetZoom()" title="Fit to Screen">⛶</button>
+    <button class="fab" onclick="toggleDrawer()" title="Settings">⚙️</button>
+</div>
+
+<div class="hud-panel bottom-drawer" id="bottomDrawer">
+    <div class="drawer-handle" onclick="toggleDrawer()"></div>
+    <div class="drawer-content">
+        <h3>Room Dimensions</h3>
+        <div class="input-grid">
+            <div><label>Width (mm)</label><input type="number" id="roomWidth" value="12000" onchange="updateConfig()"></div>
+            <div><label>Length (mm)</label><input type="number" id="roomLength" value="8000" onchange="updateConfig()"></div>
+        </div>
+        
+        <h3>Configuration</h3>
+        <div class="input-grid">
+            <div><label>Num Generators</label><input type="number" id="numGens" value="2" onchange="resetGenerators()"></div>
+        </div>
+
+        <h3>Generator Sizes</h3>
+        <div class="input-grid">
+            <div><label>Old Length</label><input type="number" id="oldL" value="5120" onchange="updateConfig()"></div>
+            <div><label>Old Width</label><input type="number" id="oldW" value="2230" onchange="updateConfig()"></div>
+            <div><label>New Length</label><input type="number" id="newL" value="4200" onchange="updateConfig()"></div>
+            <div><label>New Width</label><input type="number" id="newW" value="1500" onchange="updateConfig()"></div>
+        </div>
+        
+        <p style="color:#666; font-size:0.8rem; text-align:center; margin-top:20px;">
+            Tap "Settings" icon to close. <br>
+            Double-tap generator to swap. Drag to move.
+        </p>
+    </div>
+</div>
+
+<canvas id="fieldCanvas"></canvas>
+
+<script>
+    // --- CONFIGURATION ---
+    const CLEARANCE = 1000;
+    const SNAP_GRID = 100; // Snap to 100mm increments
+
+    let config = {
+        roomW: 12000,
+        roomL: 8000,
+        oldW: 2230,
+        oldL: 5120,
+        newW: 1500,
+        newL: 4200,
+        numGens: 2
+    };
+
+    // --- STATE ---
+    let generators = []; // Array of {x, y, type: 'old'|'new', id}
+    let selectedGenIndex = -1;
+    let isDragging = false;
+    let dragOffset = {x:0, y:0};
+    let blueprintMode = false;
+    let scale = 1;
+    let pan = {x: 0, y: 0}; // For canvas navigation
+
+    // Canvas Setup
+    const canvas = document.getElementById('fieldCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // --- INITIALIZATION ---
+    function init() {
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+        resetGenerators();
+        
+        // Touch/Mouse Events
+        canvas.addEventListener('touchstart', handleTouchStart, {passive: false});
+        canvas.addEventListener('touchmove', handleTouchMove, {passive: false});
+        canvas.addEventListener('touchend', handleTouchEnd);
+        
+        // Mouse fallbacks for desktop testing
+        canvas.addEventListener('mousedown', handleMouseDown);
+        canvas.addEventListener('mousemove', handleMouseMove);
+        canvas.addEventListener('mouseup', handleMouseUp);
+        canvas.addEventListener('dblclick', handleDoubleClick); // Mouse only, touch handles tap
+
+        // Initial hint
+        showToast("Drag to Position • Double-Tap to Replace");
+        loop();
+    }
+
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        fitRoomToScreen();
+    }
+
+    function fitRoomToScreen() {
+        const padding = 60;
+        const availW = canvas.width - (padding*2);
+        const availH = canvas.height - (padding*2);
+        
+        const scaleX = availW / config.roomW;
+        const scaleY = availH / config.roomL;
+        scale = Math.min(scaleX, scaleY);
+        
+        pan.x = (canvas.width - (config.roomW * scale)) / 2;
+        pan.y = (canvas.height - (config.roomL * scale)) / 2;
+    }
+
+    function resetGenerators() {
+        config.numGens = parseInt(document.getElementById('numGens').value);
+        generators = [];
+        
+        // Auto-space them initially (Field Aid default)
+        const availW = config.roomW - (2 * CLEARANCE);
+        const totalW = config.numGens * config.oldW;
+        const spacing = (availW - totalW) / (config.numGens + 1);
+
+        for(let i=0; i<config.numGens; i++) {
+            const x = CLEARANCE + spacing + (i * (config.oldW + spacing));
+            generators.push({
+                id: i,
+                x: Math.round(x),
+                y: 0, // Always top aligned (radiator wall)
+                type: 'old'
+            });
+        }
+        draw();
+    }
+
+    function updateConfig() {
+        config.roomW = parseInt(document.getElementById('roomWidth').value);
+        config.roomL = parseInt(document.getElementById('roomLength').value);
+        config.oldL = parseInt(document.getElementById('oldL').value);
+        config.oldW = parseInt(document.getElementById('oldW').value);
+        config.newL = parseInt(document.getElementById('newL').value);
+        config.newW = parseInt(document.getElementById('newW').value);
+        fitRoomToScreen();
+    }
+
+    // --- INTERACTION LOGIC ---
+
+    function getPointerPos(e) {
+        // Returns coords in Room Space (mm)
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+            x: (clientX - pan.x) / scale,
+            y: (clientY - pan.y) / scale,
+            rawX: clientX,
+            rawY: clientY
+        };
+    }
+
+    let lastTapTime = 0;
+
+    function handleTouchStart(e) {
+        e.preventDefault();
+        const pos = getPointerPos(e);
+        
+        // Check for double tap simulation
+        const currentTime = new Date().getTime();
+        const tapLength = currentTime - lastTapTime;
+        
+        let hitIndex = findHit(pos.x, pos.y);
+
+        if (tapLength < 300 && tapLength > 0) {
+            // Double Tap Action
+            if (hitIndex !== -1) toggleGenType(hitIndex);
+            lastTapTime = 0;
+        } else {
+            // Single Tap / Drag Start
+            if (hitIndex !== -1) {
+                selectedGenIndex = hitIndex;
+                isDragging = true;
+                dragOffset.x = pos.x - generators[hitIndex].x;
+                lastTapTime = currentTime;
+                
+                // Show Nudge Controls
+                document.getElementById('nudgeControls').style.opacity = 1;
+                document.getElementById('nudgeControls').style.pointerEvents = 'auto';
+            } else {
+                // Deselect
+                selectedGenIndex = -1;
+                document.getElementById('nudgeControls').style.opacity = 0;
+                document.getElementById('nudgeControls').style.pointerEvents = 'none';
+            }
+        }
+        draw();
+    }
+
+    function handleTouchMove(e) {
+        e.preventDefault();
+        if(isDragging && selectedGenIndex !== -1) {
+            const pos = getPointerPos(e);
+            let newX = pos.x - dragOffset.x;
+            
+            // Snap logic
+            newX = Math.round(newX / SNAP_GRID) * SNAP_GRID;
+            
+            // Bounds check
+            const gen = generators[selectedGenIndex];
+            const width = getGenWidth(gen);
+            if(newX < 0) newX = 0;
+            if(newX + width > config.roomW) newX = config.roomW - width;
+
+            generators[selectedGenIndex].x = newX;
+        }
+    }
+
+    function handleTouchEnd(e) {
+        isDragging = false;
+        checkFeasibility();
+    }
+
+    // Mouse handlers (mirrors touch)
+    function handleMouseDown(e) { handleTouchStart(e); }
+    function handleMouseMove(e) { handleTouchMove(e); }
+    function handleMouseUp(e) { handleTouchEnd(e); }
+    function handleDoubleClick(e) {
+        const pos = getPointerPos(e);
+        let hit = findHit(pos.x, pos.y);
+        if(hit !== -1) toggleGenType(hit);
+    }
+
+    function findHit(mx, my) {
+        // Reverse loop to catch top elements first
+        for(let i = generators.length-1; i>=0; i--) {
+            const g = generators[i];
+            const w = getGenWidth(g);
+            const h = getGenLength(g);
+            if (mx >= g.x && mx <= g.x + w && my >= g.y && my <= g.y + h) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    function toggleGenType(index) {
+        generators[index].type = generators[index].type === 'old' ? 'new' : 'old';
+        // Recenter center point to prevent jumping
+        // Logic: Maintain center axis
+        // Not implemented for simplicity of code, just toggles in place
+        checkFeasibility();
+        draw();
+    }
+
+    function nudge(dx, dy) {
+        if(selectedGenIndex === -1) return;
+        generators[selectedGenIndex].x += dx;
+        // generators[selectedGenIndex].y += dy; // Y is fixed to wall (0)
+        checkFeasibility();
+        draw();
+    }
+
+    // --- LOGIC & DRAWING ---
+
+    function getGenWidth(g) {
+        return g.type === 'old' ? config.oldW : (config.newW * 2 + CLEARANCE);
+    }
+    function getGenLength(g) {
+        return g.type === 'old' ? config.oldL : config.newL;
+    }
+
+    function checkFeasibility() {
+        let allGood = true;
+        const reasons = [];
+
+        // Check each generator
+        for(let i=0; i<generators.length; i++) {
+            const g = generators[i];
+            const w = getGenWidth(g);
+            const h = getGenLength(g);
+
+            // 1. Wall Clearance (Side)
+            if(g.x < CLEARANCE) { allGood = false; g.error = true; }
+            else if((g.x + w) > (config.roomW - CLEARANCE)) { allGood = false; g.error = true; }
+            else { g.error = false; }
+
+            // 2. Wall Clearance (Rear)
+            if((config.roomL - h) < CLEARANCE) { allGood = false; g.error = true; }
+
+            // 3. Neighbors
+            for(let j=0; j<generators.length; j++) {
+                if(i===j) continue;
+                const other = generators[j];
+                const otherW = getGenWidth(other);
+                
+                // Simple 1D AABB check since Y is aligned
+                if (g.x < other.x + otherW && g.x + w > other.x) {
+                     // Overlap!
+                     allGood = false; g.error = true;
+                } else {
+                    // Check gap
+                    let gap = 0;
+                    if(g.x > other.x) gap = g.x - (other.x + otherW);
+                    else gap = other.x - (g.x + w);
+                    
+                    if(gap < CLEARANCE) { allGood = false; g.error = true; }
+                }
+            }
+        }
+
+        const border = document.getElementById('statusBorder');
+        const badge = document.getElementById('statusBadge');
+        
+        if(allGood) {
+            border.style.borderColor = 'var(--success)';
+            badge.style.background = 'var(--success)';
+            badge.innerText = '✓ Feasible';
+        } else {
+            border.style.borderColor = 'var(--danger)';
+            badge.style.background = 'var(--danger)';
+            badge.innerText = '⚠ Collision / Clearance';
+        }
+    }
+
+    function draw() {
+        // Clear
+        ctx.fillStyle = blueprintMode ? '#002b36' : '#f0f2f5';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.save();
+        ctx.translate(pan.x, pan.y);
+        ctx.scale(scale, scale);
+
+        // Draw Room
+        ctx.lineWidth = 2 / scale;
+        ctx.strokeStyle = blueprintMode ? '#839496' : '#999';
+        ctx.strokeRect(0, 0, config.roomW, config.roomL);
+
+        // Draw Grid (1m lines)
+        ctx.strokeStyle = blueprintMode ? 'rgba(131, 148, 150, 0.1)' : 'rgba(0,0,0,0.05)';
+        ctx.beginPath();
+        for(let x=0; x<=config.roomW; x+=1000) { ctx.moveTo(x,0); ctx.lineTo(x, config.roomL); }
+        for(let y=0; y<=config.roomL; y+=1000) { ctx.moveTo(0,y); ctx.lineTo(config.roomW, y); }
+        ctx.stroke();
+
+        // Draw Generators
+        generators.forEach((g, index) => {
+            const w = getGenWidth(g);
+            const h = getGenLength(g);
+            const isSelected = (index === selectedGenIndex);
+            
+            // Shadow/Highlight
+            if(isSelected) {
+                ctx.shadowColor = 'rgba(0,0,0,0.3)';
+                ctx.shadowBlur = 20 / scale;
+            } else {
+                ctx.shadowColor = 'transparent';
+            }
+
+            // Base Color
+            if(g.error) ctx.fillStyle = 'rgba(255, 59, 48, 0.8)'; // Red Error
+            else if(g.type === 'old') ctx.fillStyle = blueprintMode ? '#586e75' : '#bdc3c7';
+            else ctx.fillStyle = blueprintMode ? '#2aa198' : '#34C759'; // Green New
+
+            // Draw Rect
+            ctx.fillRect(g.x, g.y, w, h);
+            
+            // Outline
+            ctx.lineWidth = 4 / scale;
+            ctx.strokeStyle = isSelected ? '#007AFF' : 'rgba(0,0,0,0.2)';
+            ctx.strokeRect(g.x, g.y, w, h);
+            
+            // Inner Details
+            ctx.fillStyle = 'white';
+            ctx.font = `${140/scale}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.fillText(g.type === 'old' ? `Gen ${g.id+1}` : `New ${g.id+1}`, g.x + w/2, g.y + h/2);
+
+            // Dimension Line (To Left Wall)
+            if(isSelected) {
+                drawDimension(0, g.y + h + 200, g.x, g.y + h + 200, `${g.x}mm`);
+            }
+
+            // If it's new, draw the split line
+            if(g.type === 'new') {
+                ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+                ctx.lineWidth = 2 / scale;
+                ctx.beginPath();
+                ctx.moveTo(g.x + config.newW, g.y);
+                ctx.lineTo(g.x + config.newW, g.y + h);
+                ctx.stroke();
+            }
+        });
+
+        ctx.restore();
+    }
+
+    function drawDimension(x1, y1, x2, y2, text) {
+        ctx.strokeStyle = blueprintMode ? '#2aa198' : '#007AFF';
+        ctx.fillStyle = blueprintMode ? '#2aa198' : '#007AFF';
+        ctx.lineWidth = 2 / scale;
+        
+        // Line
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        
+        // Ends
+        const tick = 50;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1 - tick); ctx.lineTo(x1, y1 + tick);
+        ctx.moveTo(x2, y2 - tick); ctx.lineTo(x2, y2 + tick);
+        ctx.stroke();
+
+        // Text
+        ctx.font = `${120/scale}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillText(text, (x1+x2)/2, y1 - 20);
+    }
+
+    function loop() {
+        requestAnimationFrame(loop);
+    }
+
+    // --- UI HANDLERS ---
+    function toggleDrawer() {
+        const drawer = document.getElementById('bottomDrawer');
+        const isClosed = drawer.style.transform !== 'translateY(0px)';
+        drawer.style.transform = isClosed ? 'translateY(0px)' : 'translateY(85%)';
+    }
+    
+    function toggleBlueprint() {
+        blueprintMode = !blueprintMode;
+        document.body.classList.toggle('blueprint-mode');
+        draw();
+    }
+
+    function resetZoom() {
+        fitRoomToScreen();
+        draw();
+    }
+
+    function showToast(msg) {
+        const t = document.getElementById('noteToast');
+        t.innerText = msg;
+        t.style.opacity = 1;
+        setTimeout(() => { t.style.opacity = 0; }, 3000);
+    }
+
+    // Start
+    init();
+
+</script>
+</body>
+</html>
